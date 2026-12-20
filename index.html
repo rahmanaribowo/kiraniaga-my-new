@@ -293,8 +293,7 @@
     var chartJsLoadingPromise = null;
 
     function isGasEnvironment() {
-      return /^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec/.test(GAS_API_URL)
-        && GAS_API_URL.indexOf('AKfycbzGJ6u4ZsHAf9ia7oG34eazVZKtLOhGeOpILnu9NxMDLwrkw41P_MsQ_-PrctcFp4Vx9w') === -1;
+      return /^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec/.test(GAS_API_URL);
     }
 
     /**
