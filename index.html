@@ -1495,12 +1495,16 @@
       persistCurrentObInputs();
       var cutOff = (state.data.settings && state.data.settings.cutOffDate) || '';
       var regularInvs = (state.data.invoices || []).filter(function (inv) { return !inv.isOpeningBalance; });
-      var lockedInvs = (state.data.invoices || []).filter(function (inv) {
-        return !inv.isDeleted && inv.isOpeningBalance && (inv.status === 'Lunas' || inv.status === 'Separa Bayar' || (Number(inv.paidAmount) || 0) > 0);
+      var existingOpeningAll = (state.data.invoices || []).filter(function (inv) { return !!inv.isOpeningBalance; });
+      var lockedInvs = existingOpeningAll.filter(function (inv) {
+        return !inv.isDeleted && (inv.status === 'Lunas' || inv.status === 'Separa Bayar' || (Number(inv.paidAmount) || 0) > 0);
       });
+      var lockedIdMap = {};
+      lockedInvs.forEach(function (inv) { lockedIdMap[inv.id] = true; });
 
       var nowIso = new Date().toISOString();
       var newOpening = [];
+      var keptActiveIdMap = {};
       var seq = lockedInvs.length + 1;
       for (var i = 0; i < tempArRows.length; i++) {
         var r = tempArRows[i];
@@ -1510,8 +1514,10 @@
         var cust = (state.data.customers || []).find(function (c) { return c.id === r.customerId; }) || {};
         var invNo = String(r.number || '').trim() || ('INV-OPEN-' + String(seq++).padStart(3, '0'));
         var noteText = String(r.notes || 'Baki awal piutang sebelum penggunaan sistem').trim();
+        var invId = r.id || generateId('INV-OPEN');
+        keptActiveIdMap[invId] = true;
         newOpening.push({
-          id: r.id || generateId('INV-OPEN'),
+          id: invId,
           number: invNo,
           docType: 'Invois',
           date: r.date || cutOff,
@@ -1528,15 +1534,27 @@
         });
       }
 
-      state.data.invoices = regularInvs.concat(lockedInvs, newOpening);
+      // Soft-delete invois baki awal yang dibuang supaya ikut terpadam di Google Sheets semasa sync
+      var softDeletedOpening = [];
+      existingOpeningAll.forEach(function (oldInv) {
+        if (lockedIdMap[oldInv.id] || keptActiveIdMap[oldInv.id]) return;
+        softDeletedOpening.push(Object.assign({}, oldInv, {
+          isDeleted: true,
+          updatedAt: nowIso
+        }));
+      });
+
+      state.data.invoices = regularInvs.concat(lockedInvs, newOpening, softDeletedOpening);
       var totalAr = lockedInvs.concat(newOpening).reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0);
+      totalAr = Math.round(totalAr * 100) / 100;
       var arAcc = (state.data.accounts || []).find(function (a) { return a.code === '1100'; });
-      if (arAcc) arAcc.openingBalance = Math.round(totalAr * 100) / 100;
+      if (arAcc) arAcc.openingBalance = totalAr;
 
       saveData();
       closeModal();
       renderCurrentView();
-      showToast('Rincian Penghutang dikemas kini: ' + formatRM(totalAr) + '. Klik "Simpan Baki Awal" untuk menyegerak.', 'success');
+      recalcOpeningBalances();
+      showToast('Baki awal Penghutang (1100) dikemas kini kepada ' + formatRM(totalAr) + '. Sila seimbangkan semula baki awal sebelum menyimpan.', 'info');
     }
 
     function handleSaveOpeningBalances() {
@@ -1991,8 +2009,10 @@
             '<div class="flex gap-1.5 flex-wrap justify-end">' +
             (!isPaid ? '<button onclick="markInvoicePaid(\'' + inv.id + '\')" class="px-2.5 py-1.5 text-xs font-semibold bg-emerald-50 text-emerald-700 rounded-lg">Tanda Lunas</button>' : '') +
             '<button onclick="printInvoice(\'' + inv.id + '\')" class="px-2.5 py-1.5 text-xs font-semibold bg-brand-50 text-brand-700 rounded-lg">Cetak / PDF</button>' +
-            '<button onclick="openInvoiceModal(\'' + inv.id + '\')" class="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg">Edit</button>' +
-            '<button onclick="deleteInvoice(\'' + inv.id + '\')" class="px-2 py-1.5 text-xs font-semibold text-rose-600 rounded-lg">Padam</button>' +
+            (inv.isOpeningBalance
+              ? '<button type="button" onclick="state.accountSubTab=\'opening\'; navigateTo(\'accounts\')" title="Hanya boleh diedit/dipadam melalui menu Baki Awal" class="px-2.5 py-1.5 text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg">Urus di Baki Awal</button>'
+              : '<button onclick="openInvoiceModal(\'' + inv.id + '\')" class="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg">Edit</button>' +
+                '<button onclick="deleteInvoice(\'' + inv.id + '\')" class="px-2 py-1.5 text-xs font-semibold text-rose-600 rounded-lg">Padam</button>') +
             '</div></div></div>';
         }).join('') || '<div class="text-center py-8 text-sm text-slate-400">Tiada invois dicipta.</div>';
         container.innerHTML = tabs + '<div class="grid grid-cols-1 md:grid-cols-2 gap-4">' + cards + '</div>';
@@ -2052,6 +2072,10 @@
 
     function openInvoiceModal(editId) {
       var inv = editId ? state.data.invoices.find(function (i) { return i.id === editId; }) : null;
+      if (inv && inv.isOpeningBalance) {
+        showToast('Invois baki awal hanya boleh diedit melalui menu Carta Akaun > Baki Awal (Neraca).', 'warning');
+        return;
+      }
       var prods = (state.data.products || []).filter(function (p) { return !p.isDeleted; });
       tempInvItems = inv && inv.items && inv.items.length
         ? JSON.parse(JSON.stringify(inv.items)).map(function (it) {
@@ -2248,8 +2272,12 @@
 
     function deleteInvoice(id) {
       if (!requireSheetId()) return;
-      if (!confirm('Padam dokumen ini?')) return;
       var inv = state.data.invoices.find(function (i) { return i.id === id; });
+      if (inv && inv.isOpeningBalance) {
+        showToast('Invois baki awal hanya boleh dipadam melalui menu Carta Akaun > Baki Awal (Neraca).', 'warning');
+        return;
+      }
+      if (!confirm('Padam dokumen ini?')) return;
       if (inv) { inv.isDeleted = true; inv.updatedAt = new Date().toISOString(); }
       saveData(); autoPushToSheet(); showToast('Invois dipadam.', 'success'); renderCurrentView();
     }
