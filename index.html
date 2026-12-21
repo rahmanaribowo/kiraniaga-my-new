@@ -1548,9 +1548,13 @@
       var totalAr = lockedInvs.concat(newOpening).reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0);
       totalAr = Math.round(totalAr * 100) / 100;
       var arAcc = (state.data.accounts || []).find(function (a) { return a.code === '1100'; });
-      if (arAcc) arAcc.openingBalance = totalAr;
+      if (arAcc) {
+        arAcc.openingBalance = totalAr;
+        arAcc.updatedAt = nowIso;
+      }
 
       saveData();
+      autoPushToSheet();
       closeModal();
       renderCurrentView();
       recalcOpeningBalances();
@@ -1585,7 +1589,8 @@
           customerId: inv.customerId || '', customerName: inv.customerName || '',
           customerPhone: inv.customerPhone || '', customerAddress: inv.customerAddress || '',
           amount: Number(inv.total) || 0, status: inv.status, notes: inv.notes || '',
-          paidAmount: paid, isLocked: (inv.status === 'Lunas' || inv.status === 'Separa Bayar' || paid > 0)
+          paidAmount: paid, isLocked: (inv.status === 'Lunas' || inv.status === 'Separa Bayar' || paid > 0),
+          isDeleted: !!inv.isDeleted, updatedAt: inv.updatedAt || new Date().toISOString()
         };
       });
 
