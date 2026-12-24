@@ -106,6 +106,13 @@
         </div>
 
         <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Kode Lisensi <span class="text-rose-500">*</span></label>
+          <input type="text" id="login-license-key" required oninput="this.value=this.value.toUpperCase()" placeholder="Cth: KIRA-XXXX-XXXX"
+            class="w-full px-3.5 py-2.5 text-sm font-mono font-bold tracking-wider uppercase border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500" />
+          <p class="mt-1 text-[10px] text-slate-400">1 lisensi diikat kepada 1 ID Google Sheet (menyokong multi-peranti).</p>
+        </div>
+
+        <div>
           <label class="block text-xs font-bold text-slate-700 mb-1">ID Google Sheet <span
               class="text-rose-500">*</span></label>
           <input type="text" id="login-sheet-id" oninput="onLoginSheetIdInput()"
@@ -628,6 +635,8 @@
     function showLoginScreen() {
       document.getElementById('app-shell').classList.add('hidden');
       document.getElementById('login-screen').classList.remove('hidden');
+      var licEl = document.getElementById('login-license-key');
+      if (licEl) licEl.value = (state.data && state.data.settings && state.data.settings.licenseKey) || '';
       var sidEl = document.getElementById('login-sheet-id');
       if (sidEl) sidEl.value = (state.data && state.data.settings && state.data.settings.sheetId) || '';
     }
@@ -665,6 +674,8 @@
 
     function handleLoginSubmit(e) {
       e.preventDefault();
+      var licInp = document.getElementById('login-license-key');
+      var licenseKey = String((licInp || {}).value || '').trim().toUpperCase();
       var uname = document.getElementById('login-username').value.trim();
       var pass = document.getElementById('login-password').value;
       var sidInp = document.getElementById('login-sheet-id');
@@ -678,6 +689,13 @@
       var btn = document.getElementById('btn-login-submit');
       errBox.classList.add('hidden');
       if (statusBox) statusBox.classList.add('hidden');
+
+      if (!licenseKey) {
+        errBox.textContent = 'Sila masukkan Kode Lisensi yang sah terlebih dahulu.';
+        errBox.classList.remove('hidden');
+        if (licInp) licInp.focus();
+        return;
+      }
 
       // Wajib ID Google Sheet sebelum log masuk
       if (!cleanSid) {
@@ -710,7 +728,7 @@
         var t1 = setTimeout(function () { setStage('Menyediakan pangkalan data...'); }, 900);
         var t2 = setTimeout(function () { setStage('Mengesahkan akaun & memuatkan data...'); }, 2000);
 
-        apiCall('authenticateAndInit', { sheetId: cleanSid, username: uname, password: pass })
+        apiCall('authenticateAndInit', { sheetId: cleanSid, username: uname, password: pass, licenseKey: licenseKey })
           .then(function (res) {
             clearTimeout(t1); clearTimeout(t2);
             btn.disabled = false;
@@ -721,6 +739,7 @@
               if (res.data) {
                 applyServerMergedData(res, cleanSid);
               }
+              state.data.settings.licenseKey = licenseKey;
               state.data.settings.sheetId = cleanSid;
               state.data.settings.dbInitialized = true;
               state.data.settings.lastPulledSheetId = cleanSid;
